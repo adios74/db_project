@@ -58,7 +58,7 @@ async function loadCatalogFromApi() {
       return {
         id: Number(p.id), category, name: escapeText(p.name), rawName: p.name,
         price: Number(p.price), stock: Math.min(p.stock,1000),
-        image: categoryPhotos[kind] ?? "images/default.jpg",
+        image: categoryPhotos[kind] ?? "/images/products/default.png",
         description: `Артикул ${escapeText(p.sku)}. Мебель для дома.`
       };
     });
