@@ -1,0 +1,112 @@
+BEGIN
+SET
+CREATE VIEW
+SELECT 120000
+SELECT 120000
+ALTER TABLE
+ALTER TABLE
+ANALYZE
+ANALYZE
+PREPARE
+PREPARE
+PREPARE
+До добавления индексов
+                                                        QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2524.74..2524.79 rows=20 width=25) (actual time=6.925..6.929 rows=20 loops=1)
+   Buffers: local read=1024
+   ->  Sort  (cost=2524.74..2524.81 rows=30 width=25) (actual time=6.923..6.925 rows=20 loops=1)
+         Sort Key: created_at DESC, order_id DESC
+         Sort Method: quicksort  Memory: 27kB
+         Buffers: local read=1024
+         ->  Seq Scan on customer_orders  (cost=0.00..2524.00 rows=30 width=25) (actual time=0.063..6.901 rows=30 loops=1)
+               Filter: (customer_id = 741)
+               Rows Removed by Filter: 119970
+               Buffers: local read=1024
+ Planning:
+   Buffers: shared hit=40, local read=1
+ Planning Time: 0.228 ms
+ Execution Time: 6.955 ms
+(14 rows)
+
+                                                          QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2553.91..2553.96 rows=20 width=16) (actual time=8.345..8.348 rows=20 loops=1)
+   Buffers: local hit=1024
+   ->  Sort  (cost=2553.91..2556.72 rows=1124 width=16) (actual time=8.344..8.345 rows=20 loops=1)
+         Sort Key: created_at, order_id
+         Sort Method: top-N heapsort  Memory: 25kB
+         Buffers: local hit=1024
+         ->  Seq Scan on customer_orders  (cost=0.00..2524.00 rows=1124 width=16) (actual time=0.010..8.246 rows=1188 loops=1)
+               Filter: (status = 'open'::text)
+               Rows Removed by Filter: 118812
+               Buffers: local hit=1024
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.126 ms
+ Execution Time: 8.364 ms
+(14 rows)
+
+                                                      QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2534.64..2534.69 rows=20 width=29) (actual time=6.719..6.722 rows=20 loops=1)
+   Buffers: local read=1024
+   ->  Sort  (cost=2534.64..2535.64 rows=400 width=29) (actual time=6.718..6.719 rows=20 loops=1)
+         Sort Key: received_at DESC, supply_id DESC
+         Sort Method: top-N heapsort  Memory: 27kB
+         Buffers: local read=1024
+         ->  Seq Scan on supplies  (cost=0.00..2524.00 rows=400 width=29) (actual time=0.013..6.661 rows=316 loops=1)
+               Filter: (supplier_id = 76)
+               Rows Removed by Filter: 119684
+               Buffers: local read=1024
+ Planning:
+   Buffers: shared hit=14, local read=1
+ Planning Time: 0.168 ms
+ Execution Time: 6.736 ms
+(14 rows)
+
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+После добавления индексов
+                                                                      QUERY PLAN
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..83.39 rows=20 width=25) (actual time=0.019..0.079 rows=20 loops=1)
+   Buffers: local read=23
+   ->  Index Scan using orders_customer_recent_idx on customer_orders  (cost=0.42..124.88 rows=30 width=25) (actual time=0.018..0.076 rows=20 loops=1)
+         Index Cond: (customer_id = 741)
+         Buffers: local read=23
+ Planning:
+   Buffers: shared hit=4, local read=2
+ Planning Time: 0.197 ms
+ Execution Time: 0.091 ms
+(9 rows)
+
+                                                                        QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.28..23.81 rows=20 width=16) (actual time=0.023..0.059 rows=20 loops=1)
+   Buffers: local read=19
+   ->  Index Only Scan using orders_open_queue_idx on customer_orders  (cost=0.28..1322.95 rows=1124 width=16) (actual time=0.023..0.058 rows=20 loops=1)
+         Heap Fetches: 20
+         Buffers: local read=19
+ Planning Time: 0.055 ms
+ Execution Time: 0.065 ms
+(7 rows)
+
+                                                                     QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.42..68.17 rows=20 width=29) (actual time=0.013..0.029 rows=20 loops=1)
+   Buffers: local hit=20 read=3
+   ->  Index Scan using supplies_supplier_recent_idx on supplies  (cost=0.42..1355.42 rows=400 width=29) (actual time=0.013..0.027 rows=20 loops=1)
+         Index Cond: (supplier_id = 76)
+         Buffers: local hit=20 read=3
+ Planning:
+   Buffers: shared hit=4, local read=1
+ Planning Time: 0.084 ms
+ Execution Time: 0.035 ms
+(9 rows)
+
+DEALLOCATE
+DEALLOCATE
+DEALLOCATE
+ROLLBACK

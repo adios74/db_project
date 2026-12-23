@@ -93,7 +93,7 @@ function decorateShopArt(path) {
     all: "grid", sofas: "sofa", armchairs: "armchair", tables: "table", chairs: "chair"
   };
   for (const chip of app.querySelectorAll(".chip[data-category]")) {
-    chip.prepend(artIcon(categoryArt[chip.dataset.category], "art-label"));
+    if (categoryArt[chip.dataset.category]) chip.prepend(artIcon(categoryArt[chip.dataset.category], "art-label"));
   }
 
   for (const button of app.querySelectorAll(".step[data-add], [data-op]")) {

@@ -3,7 +3,74 @@
 const app = document.querySelector("#app");
 const badge = document.querySelector("#cart-count");
 const notice = document.querySelector("#notice");
-const byId = new Map(products.map(product => [product.id, product]));
+let byId = new Map();
+let busy = false;
+let ready = false;
+let pending = null;
+const API_BASE = window.FURNITURE_API_URL || "http://127.0.0.1:8000/api";
+
+async function api(path, options = {}) {
+  const response = await fetch(API_BASE + path, {
+    signal: AbortSignal.timeout(12000), ...options
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const message = typeof result.detail === "string" ? result.detail : "Проверьте поля формы.";
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function escapeText(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  })[ch]);
+}
+
+function categoryKey(name) {
+  const n = String(name).toLowerCase();
+  if (n.includes("диван") || n.includes("sofa")) return "sofas";
+  if (n.includes("крес") || n.includes("armchair")) return "armchairs";
+  if (n.includes("стол") || n.includes("table")) return "tables";
+  if (n.includes("стул") || n.includes("табурет") || n.includes("chair")) return "chairs";
+  if (n.includes("шкаф") || n.includes("cabinet")) return "cabinets";
+  if (n.includes("кроват") || n.includes("bed")) return "beds";
+  return "other";
+}
+
+async function loadCatalogFromApi() {
+  try {
+    const [first, delivery] = await Promise.all([api("/products?page_size=100"),api("/delivery")]);
+    const records = first.items;
+    for (let page = 2; page <= first.pages; page++) {
+      const result = await api(`/products?page_size=100&page=${page}`);
+      records.push(...result.items);
+    }
+    shop.deliveryFee = Number(delivery.fee);
+    categories = {};
+    products = records.map(p => {
+      const kind = categoryKey(p.category);
+      const builtIn = ["Диваны", "Кресла", "Столы", "Стулья"].includes(p.category);
+      const category = builtIn ? kind : "category-" + Number(p.category_id);
+      categories[category] = escapeText(p.category);
+      return {
+        id: Number(p.id), category, name: escapeText(p.name), rawName: p.name,
+        price: Number(p.price), stock: Math.min(p.stock,1000),
+        image: categoryPhotos[kind] ?? "images/default.jpg",
+        description: `Артикул ${escapeText(p.sku)}. Мебель для дома.`
+      };
+    });
+    byId = new Map(products.map(p => [p.id, p]));
+    cart = loadCart();
+    saveCart();
+    ready = true;
+  } catch {
+    ready = false;
+  }
+}
+
 const cartKey = "tumba-yumba-cart";
 const money = new Intl.NumberFormat("ru-RU");
 const rub = value => `${money.format(value)} ₽`;
@@ -49,6 +116,7 @@ const empty = (title, message) => `
   <section class="panel empty"><h1>${title}</h1><p>${message}</p>${catalogLink}</section>`;
 
 function catalog(query) {
+  if (!products.length) return "<h1>Каталог пока пуст</h1>";
   const category = Object.hasOwn(categories, query.get("category")) ? query.get("category") : "all";
   const sort = ["asc", "desc"].includes(query.get("sort")) ? query.get("sort") : "default";
   const found = products.filter(p => category === "all" || p.category === category);
@@ -80,7 +148,6 @@ function catalog(query) {
   ).join("") : "";
 
   return `<h1>Каталог мебели</h1>
-  <div class="toolbar">
   <div class="toolbar">
     <div class="filters" aria-label="Категории">${filters}</div>
     <select id="sort" aria-label="Сортировка по цене">
@@ -191,6 +258,12 @@ function route() {
 
 function render() {
   const [path, query] = route();
+  if (!ready && !["/contacts","/success"].includes(path)) {
+    app.innerHTML = `<section class="panel empty" role="alert">
+      <h1>Каталог недоступен</h1><p>Проверьте подключение к API и базе данных.</p>
+      <button class="button" type="button" data-retry>Повторить</button></section>`;
+    return;
+  }
   if (path === "/" || path === "/catalog") app.innerHTML = catalog(query, path === "/");
   else if (/^\/product\/\d+$/.test(path)) app.innerHTML = productPage(byId.get(Number(path.split("/")[2])));
   else if (path === "/cart") app.innerHTML = cartPage();
@@ -199,7 +272,7 @@ function render() {
   else if (path === "/delivery") app.innerHTML = deliveryPage();
   else if (path === "/success" && receipt) {
     const method = receipt.method === "delivery" ? "Доставка на дом" : "Самовывоз";
-    app.innerHTML = empty(`Демо-заказ №${receipt.number} оформлен`, `${method} · ${rub(receipt.total)}`);
+    app.innerHTML = empty(`Заказ №${receipt.number} оформлен`, `${method} · ${rub(receipt.total)}`);
   } else app.innerHTML = empty("Страница недоступна", "Вернитесь в каталог.");
 
   decorateShopArt(path);
@@ -220,6 +293,12 @@ function filter(key, value) {
 app.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (busy) { event.preventDefault(); return; }
+  if (button.hasAttribute("data-retry")) {
+    button.disabled = true;
+    loadCatalogFromApi().then(render);
+    return;
+  }
   const { add, id, op, category, page } = button.dataset;
   if (category) filter("category", category);
   if (page) filter("page", page);
@@ -229,7 +308,7 @@ app.addEventListener("click", event => {
     if (!product || (cart[add] || 0) >= product.stock) return tell("Достигнут доступный остаток.");
     cart[add] = (cart[add] || 0) + 1;
     saveCart();
-    tell(`В корзине: ${product.name}`);
+    tell(`В корзине: ${product.rawName}`);
   }
 
   if (op && cart[id]) {
@@ -261,11 +340,12 @@ app.addEventListener("input", event => {
   if (event.target instanceof HTMLInputElement) event.target.setCustomValidity("");
 });
 
-app.addEventListener("submit", event => {
+app.addEventListener("submit", async event => {
   const form = event.target;
   if (form.id !== "checkout") return;
   event.preventDefault();
 
+  if (busy || !ready) return;
   const data = new FormData(form);
   const method = data.get("method");
   const required = method === "delivery" ? ["name", "city", "street", "house"] : ["name"];
@@ -274,15 +354,45 @@ app.addEventListener("submit", event => {
   }
 
   const phone = String(data.get("phone")).trim();
-  if (!/^\+?[\d ().-]+$/.test(phone) || !/^\d{10,15}$/.test(phone.replace(/\D/g, ""))) {
+  if (!/^\+?[\d ().-]+$/.test(phone) || !/^[1-9]\d{9,14}$/.test(phone.replace(/\D/g, ""))) {
     form.elements.phone.setCustomValidity("Введите телефон из 10–15 цифр.");
   }
 
   if (!form.reportValidity() || !items().length) return;
-  receipt = createMockOrder(method, subtotal() + (method === "delivery" ? shop.deliveryFee : 0));
-  cart = {};
-  saveCart();
-  location.hash = "/success";
+  const address = method === "delivery" ? [data.get("city"), data.get("street"), data.get("house"), data.get("apartment")].filter(Boolean).join(", ") : null;
+  const normalizedPhone = "+" + phone.replace(/\D/g, "");
+  const payload = JSON.stringify({
+    customer: { full_name: String(data.get("name")).trim(), phone: normalizedPhone },
+    items: items().map(({product,qty}) => ({product_id: product.id, quantity: qty})),
+    address
+  });
+  busy = true;
+  const submitButton = event.submitter || document.querySelector('button[form="checkout"]');
+  if (submitButton) submitButton.disabled = true;
+  try {
+    if (pending?.payload !== payload) pending = { payload, key: crypto.randomUUID() };
+    const order = await api("/orders", {
+      method: "POST", body: payload,
+      headers: { "Content-Type":"application/json", "Idempotency-Key":pending.key }
+    });
+    pending = null;
+    receipt = { number: Number(order.order_id), method, total: order.payable_total };
+    cart = {};
+    saveCart();
+    await loadCatalogFromApi();
+    location.hash = "/success";
+    render();
+  } catch (error) {
+    tell(error.status ? error.message : "Нет ответа от API. Повторите отправку без изменения формы.");
+    if (error.status === 409 && error.message.includes("складе")) {
+      await loadCatalogFromApi();
+      location.hash = "/cart";
+      render();
+    }
+  } finally {
+    busy = false;
+    if (submitButton) submitButton.disabled = false;
+  }
 });
 
 window.addEventListener("hashchange", () => {
@@ -291,5 +401,5 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
 });
 
-saveCart();
-render();
+app.textContent = "Загружаем каталог…";
+loadCatalogFromApi().then(render);
