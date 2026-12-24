@@ -94,7 +94,7 @@ function loadCart() {
 
 function saveCart() {
   try { localStorage.setItem(cartKey, JSON.stringify(cart)); }
-  catch { /* Состояние остаётся в памяти. */ }
+  catch {}
   badge.textContent = Object.values(cart).reduce((sum, n) => sum + n, 0);
 }
 
